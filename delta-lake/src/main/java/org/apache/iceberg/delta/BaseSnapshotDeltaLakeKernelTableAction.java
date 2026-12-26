@@ -170,8 +170,7 @@ class BaseSnapshotDeltaLakeKernelTableAction implements SnapshotDeltaLakeTable {
         "Make sure to configure the action with a valid deltaLakeConfiguration");
 
     loadLatestDeltaSnapshot();
-    assertDeltaColumnMappingDisabled(
-        "Conversion of Delta Lake tables with columnMapping feature is not supported.");
+    assertSupportedDeltaFeatures(deltaLatestSnapshot);
 
     final long latestDeltaVersion = deltaLatestSnapshot.getVersion();
     final long minimalAvailableVersionInDeltaLogs = getLowerBoundAvailableDeltaVersion();
@@ -310,17 +309,20 @@ class BaseSnapshotDeltaLakeKernelTableAction implements SnapshotDeltaLakeTable {
     }
   }
 
-  /**
-   * Current implementation uses the schema conversion mapping based on the logical names. Delta
-   * Lake supports three column mapping modes: none, name, id. So, the renames with columnMapping
-   * feature can lead to data corruption.
-   */
-  private void assertDeltaColumnMappingDisabled(String errorMessage) {
+  private static void assertSupportedDeltaFeatures(Snapshot deltaLatestSnapshot) {
     Map<String, String> configuration =
         InternalDeltaKernelUtils.metadataConfiguration(deltaLatestSnapshot);
+    // Renamed columns may have different logical and physical names.
     String columnMappingMode = configuration.getOrDefault("delta.columnMapping.mode", "none");
     if (!"none".equals(columnMappingMode)) {
-      throw new UnsupportedOperationException(errorMessage);
+      throw new UnsupportedOperationException(
+          "Conversion of Delta Lake tables with columnMapping feature is not supported.");
+    }
+
+    // Older Parquet files may still use the original decimal scale.
+    if (Boolean.parseBoolean(configuration.getOrDefault("delta.enableTypeWidening", "false"))) {
+      throw new UnsupportedOperationException(
+          "Cannot convert Delta Lake table: delta.enableTypeWidening is not supported");
     }
   }
 
